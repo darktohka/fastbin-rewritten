@@ -1,0 +1,53 @@
+[package]
+name = "fastbin"
+version = "4.0.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Painless, self-hosted, modern alternative to Hastebin"
+license = "MIT"
+publish = false
+
+[lib]
+name = "fastbin"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fastbin"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "fs", "net"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+bytes = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+reqwest = { version = "0.13", features = ["json", "form"] }
+base64 = "0.23"
+aws-lc-rs = "1"
+getrandom = "0.4"
+url = "2"
+async-trait = "0.1"
+thiserror = "2"
+tower = "0.5"
+tower-http = { version = "0.7", features = ["fs", "set-header"] }
+pow-captcha-axum = "0.3"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+tempfile = "3"
+
+# Fully optimized release profile for the Docker artifact: thin LTO, stripped
+# symbols and optimization enabled for dependencies, build scripts and proc
+# macros as well.
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+codegen-units = 1
+
+[profile.release.build-override]
+opt-level = 3

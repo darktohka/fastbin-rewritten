@@ -2,187 +2,277 @@
 
 Painless, self-hosted, modern alternative to [Hastebin](https://hastebin.com/).
 
-## How to Use
+fastbin is a small pastebin: paste code or text, get a link, share it. The
+backend is a single Rust binary (Axum); the frontend is a static Vite build that
+the same binary serves. Five storage backends are supported, pastes can expire,
+and pastes can be password-protected with end-to-end client-side encryption.
 
-Just paste your code or text, click save, and you're ready to go! You can also
-select a programming language from the dropdown. You can click on the **Raw**
-button to view only the contents, without any UI stuff.
+## Features
 
-fastbin uses [Monaco](https://microsoft.github.io/monaco-editor/) as its editor,
-which is the editor used by Visual Studio Code. This offers great functionality
-and syntax highlighting support.
+- [Monaco](https://microsoft.github.io/monaco-editor/) editor with syntax
+  highlighting for 44 languages (the same editor as VS Code), plus a plain
+  textarea on mobile.
+- Haste-compatible API (plain-text upload, `/documents` and `/raw/<key>`).
+- Optional author name shown on the paste.
+- Optional expiry: 1 hour, 6 hours, 12 hours, 1 day, 3 days, 1 week, 1 month.
+- Optional password protection. The browser encrypts the paste with
+  AES-256-GCM before uploading; the server only ever stores ciphertext.
+- Optional proof-of-work captcha ([`pow-captcha`](https://crates.io/crates/pow-captcha-axum)),
+  disabled by default and solved in a Web Worker.
+- Delete links (shown once, in memory only) and **Clone** / **Raw** views.
+- Static frontend served from `dist/` with hashed, immutable assets and
+  `no-cache` revalidation for `index.html`.
+- One static musl binary in a `scratch` image, with the CA bundle needed by
+  platform TLS verification.
 
-You can also clone a document using the **Clone** button.
+## Quick start
 
-When viewing documents, the syntax highlighter works based on the ending of the
-URL. For example, if I have a JavaScript file with the key "foobar", I can
-append ".js" to the end of the URL and it will highlight it as JavaScript.
-Appending .js to the raw URL will obviously not work, it expects only the key to
-be provided.
+### Docker
 
-Once you create a snippet, you will be given a link that you can use to delete
-it from fastbin. This link will only ever be displayed ONCE, so make sure to
-save it somewhere safe in case you want to delete your snippet later.
-
-## fastbin cli
-
-fastbin now has its own command line client. It's available for Linux, Mac OS,
-Windows, and OpenBSD and you can download it using the link below:
-
-https://github.com/jozsefsallai/fastbin-cli
-
-## Compatibility with Haste clients
-
-fastbin was designed to be compatible with most Hastebin clients. If your client
-support specifying a custom server, you can specify your self-hosted fastbin URL
-and it should work just fine.
-
-## Duration
-
-Currently, files are stored for an indefinite amout of time. This might change
-in the future (possibly as a custom config option).
-
-## Privacy
-
-Please do NOT post any of your secret keys or passwords to a fastbin server.
-Every URL is unlisted, but again, available for the public. Snippets are NOT
-encrypted (i.e. they're plaintext). If there's popular demand for snippet
-encryption, I'll make sure to include that.
-
-## Abuse Report
-
-If you find any content that violates your or someone else's rights, privacy, or
-is otherwise abusive or illegal, please report it to the maintainer of the
-fastbin server you're using via the following email: **[ABUSE_REPORT_EMAIL]**.
-
-## Self Hosting
-
-### One-Click Deployment with Vercel
-
-You can deploy the app to your own [Vercel](https://vercel.com) account in just
-one click:
-
-<a href="https://vercel.com/new/project?template=jozsefsallai/fastbin-rewritten"><img width="128" src="https://vercel.com/button" alt="One-click Deployment" /></a>
-
-Once the project is created, you must specify the environment variables that are
-necessary for the storage strategies to work. This is the same as creating a
-.env file in the manual setup.
-
-### One-Click Deployment with Netlify
-
-fastbin will work nicely on [Netlify](https://www.netlify.com) as well. It's one
-click away:
-
-<a href="https://app.netlify.com/start/deploy?repository=https://github.com/jozsefsallai/fastbin-rewritten"><img src="https://www.netlify.com/img/deploy/button.svg" alt="Deploy to Netlify" /></a>
-
-Don't forget to specify the environment variables for your Netlify project.
-
-### Manual Setup
-
-**1. Clone the repository**
-
-```
-git clone git@github.com:jozsefsallai/fastbin-rewritten.git fastbin
-cd fastbin
+```bash
+cp .env.example .env      # set SERVER_SECRET (and storage credentials)
+docker build -t fastbin .
+docker run --rm -p 3000:3000 \
+  --env-file .env \
+  -v "$PWD/storage:/app/storage" \
+  -v "$PWD/logs:/logs" \
+  fastbin
 ```
 
-**2. Install the dependencies**
+The image runs as `65534:65534`, so the bind-mounted `storage` and `logs`
+directories must be writable by that user. The frontend build output (`dist/`)
+and the binary are both baked into the image; nothing is embedded in the binary
+and no external CDN is used at runtime.
 
-```
-npm i -g yarn
-yarn
-```
+### Local development
 
-**3. Configure your fastbin server**
+Requirements: Rust (edition 2024, 1.88+) and [Bun](https://bun.sh) 1.4+.
 
-```
-cp .env.example .env
-vim .env
-```
+```bash
+# 1. frontend
+cd frontend
+bun install
+bun run build         # writes ../dist (hashed assets)
 
-**Start the server in development mode:**
-
-```
-yarn dev
-```
-
-**Create a production build:**
-
-```
-yarn build
-yarn start
+# 2. backend
+cd ..
+cp .env.example .env  # set SERVER_SECRET at minimum
+set -a; . ./.env; set +a
+cargo run --release
 ```
 
-## Storage Strategies
+Open <http://localhost:3000>. For frontend work, `cd frontend && bun run dev` runs
+the Vite dev server on port 5173 and proxies `/api`, `/captcha`, `/raw` and
+`/documents` to `http://localhost:3000`.
 
-At the moment, fastbin can store snippets using 5 different strategies:
-`file`, `s3`, `r2`, `firebase`, `vercel-blob`. You can specify which one you
-want to use by changing the value of the `STORAGE_STRATEGY` environment variable
-inside of your `.env` file from `file` to any of the ones mentioned earlier.
+The server reads its configuration from the process environment (no `.env`
+loader). Use `--env-file` with Docker, `EnvironmentFile=` with systemd, or
+`set -a; . ./.env; set +a` in a shell.
 
-Some storage strategies require additional configuration.
+## Configuration
 
-### FileStorageStrategy
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PORT` | `3000` | Listen port. |
+| `BIND_ADDR` | `0.0.0.0` | Listen address. |
+| `DIST_DIR` | `./dist` | Frontend build directory. |
+| `LOG_DIR` | `./logs` | Directory for daily `YYYY-MM-DD.log` files. Logs also go to stdout. |
+| `SERVER_SECRET` | *(required)* | HMAC key for delete links. Changing it invalidates old delete links. |
+| `LIMITS_MAX_BODY_LENGTH` | `500000` | Maximum snippet length in characters. |
+| `LIMITS_MAX_PAYLOAD_SIZE` | `10mb` | Maximum request body size (`b`/`kb`/`mb`/`gb`, binary multiples). |
+| `ABUSE_REPORT_EMAIL` | — | Address substituted for `[ABUSE_REPORT_EMAIL]` on the About page. |
+| `ABOUT_FILE` | `./README.md` | Markdown file served by `GET /api/about`. |
+| `STORAGE_STRATEGY` | `file` | `file`, `s3`, `r2`, `firebase` or `vercel-blob`. |
 
-You can specify the location of the snippets using the `FILE_STORAGE_LOCATION`
-environment variable. This path is relative to the root of the project.
+Storage-specific variables are listed in [Storage strategies](#storage-strategies)
+and in [`.env.example`](.env.example).
 
-### S3StorageStrategy
+## Storage strategies
 
-You need to specify the auth credentials, as well as the endpoint and the S3
-bucket name using the `S3_*` environment variables.
+All backends store a small JSON envelope per snippet (contents or ciphertext,
+author, timestamps, crypto parameters), so every strategy exposes the same
+behaviour. Remote clients share one `reqwest` HTTP client and implement only the
+four operations they need — there are no cloud SDKs.
 
-### R2StorageStrategy
+### `file`
 
-fastbin now supports Cloudflare R2. Set the storage strategy to `r2` and
-configure the environment variables starting with `R2_`.
+Snippets are files under `FILE_STORAGE_LOCATION` (default `./storage`). Keys are
+an 8-character lowercase alphanumeric string; the backend additionally rejects
+anything outside `[a-z0-9]{1,64}`, so no path traversal is possible.
 
-### FirebaseStorageStrategy
+### `s3`
 
-You need to specify the name of the Firebase Storage bucket\* inside of the
-`FIREBASE_BUCKET` property of the config. You should also include your Firebase
-credentials certificate in the `FIREBASE_SERVICE_ACCOUNT` environment variable.
+Set `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and
+`S3_BUCKET_NAME`. Path-style requests are signed with AWS Signature Version 4
+(`host`, `x-amz-content-sha256`, `x-amz-date`, and `content-type` on upload).
+`S3_PUBLIC_BASE_URL` is accepted for compatibility with older configuration but
+is not used by the API.
 
-\*Make sure you only specify the bucket's name, WITHOUT ".appspot.com".
+### `r2`
 
-### VercelBlobStorageStrategy
+Cloudflare R2 reuses the S3 client with region `auto` and the endpoint
+`https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`. Set `R2_ACCOUNT_ID`,
+`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET_NAME`.
+`R2_PUBLIC_BASE_URL` is accepted but unused.
 
-fastbin supports [Vercel Blob](https://vercel.com/docs/storage/vercel-blob).
-Set the storage strategy to `vercel-blob` and connect Vercel Blob with `Add a read-write token env var to this connection`.
+### `firebase`
 
-If your Blob store is configured with **private** access, set `BLOB_ACCESS` to
-`private` so uploads and reads use authenticated access. It defaults to
-`public` for public stores.
+Firebase Storage is a Google Cloud Storage bucket. The backend signs an RS256
+service-account JWT, exchanges it at the token URI from the service-account
+JSON, caches the access token, and uses the GCS JSON API. Set:
 
-## hCaptcha
+- `FIREBASE_SERVICE_ACCOUNT` — the full service-account JSON on one line;
+- `FIREBASE_BUCKET` — the bucket name, with or without `.appspot.com`
+  (a bare name gets `.appspot.com` appended; names containing a dot are used
+  as-is, which also supports `<project>.firebasestorage.app`).
 
-fastbin can require an [hCaptcha](https://www.hcaptcha.com/) challenge before a
-snippet is saved. This is disabled by default. To enable it, set both:
+### `vercel-blob`
 
-- `NEXT_PUBLIC_HCAPTCHA_SITE_KEY` – your hCaptcha site key (exposed to the
-  client); and
-- `HCAPTCHA_SECRET` – your hCaptcha secret key (used server-side to verify the
-  token).
+Set `BLOB_READ_WRITE_TOKEN` and optionally `BLOB_ACCESS` (`public` default, or
+`private`). The store id is parsed from the token; `BLOB_STORE_ID` can be set
+explicitly if your token is an OIDC-style token. Uploads go through the Vercel
+Blob API (`x-api-version: 13`), reads go through the store host with a Bearer
+token, and deletes send the full blob URL.
 
-When enabled, the server rejects any upload that does not include a valid
-hCaptcha token. Note that this also applies to Haste clients, which cannot solve
-the challenge unless they support sending the `X-HCaptcha-Token` header.
+## Password-protected pastes
 
-## BREAKING CHANGES IN v3
+When a password is entered in the composer, the browser:
 
-- The environment variables for the S3 storage strategy have been changed;
-- Specifying the service account for the Firebase storage strategy is now only
-possible through the `FIREBASE_SERVICE_ACCOUNT` environment variable.
-- [Vercel Blob](https://vercel.com/docs/storage/vercel-blob) supports.
-- You can choose to enable [hCaptcha](https://www.hcaptcha.com) to avoid abuse.
+1. derives a 256-bit key with PBKDF2-SHA256 (210,000 iterations, 16-byte random
+   salt);
+2. encrypts the paste with AES-256-GCM (12-byte random IV);
+3. uploads only the base64 ciphertext plus `{alg, kdf, salt, iv, iterations}`.
 
-## Contribution
+The password is never sent to the server, never placed in the URL, and never
+stored. A lost password cannot be recovered. The server stores the ciphertext as
+received and returns it unchanged; only the browser decrypts it after the viewer
+enters the password. `GET /raw/<key>` responds `403 This snippet is password
+protected.` for encrypted pastes, and cloning requires unlocking first (the
+decrypted text is cached in memory for the current tab only).
 
-Contribution is more than welcome and appreciated! If you want to contribute,
-you can:
+Serve the site over HTTPS: the password travels from the keyboard to the
+browser's WebCrypto implementation, and the link and password should be shared
+through separate channels.
 
-- [file a bug report](https://github.com/jozsefsallai/fastbin-rewritten/issues/new)
-- [submit a pull request](https://github.com/jozsefsallai/fastbin-rewritten/pulls)
+## Abuse report
+
+If you find content that violates your or someone else's rights, privacy, or is
+otherwise abusive or illegal, please report it to the maintainer of this
+fastbin server: **[ABUSE_REPORT_EMAIL]**.
+
+`ABUSE_REPORT_EMAIL` is substituted on the About page at startup; when it is
+unset, the page shows `[EMAIL NOT PROVIDED]`.
+
+## Expiry
+
+Choose an expiry in the composer. The server stores `expiresAt` (epoch
+milliseconds) in the envelope and lazily deletes expired snippets on read; a
+concurrent or repeated read still sees `404`. The accepted values are exactly
+the ones advertised by `GET /api/config`.
+
+## Captcha
+
+The captcha is enabled by default. Disable it with `CAPTCHA_ENABLED=false`:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `CAPTCHA_ENABLED` | `true` | Require a proof-of-work token for uploads. |
+| `CAPTCHA_COUNT` | `50` | Number of puzzles per challenge. |
+| `CAPTCHA_SIZE` | `32` | Salt length in hex characters. |
+| `CAPTCHA_DIFFICULTY` | `4` | Leading hex characters each hash must match. |
+| `CAPTCHA_TOKEN_TTL_SECONDS` | `1200` | Lifetime of a redeemed token. |
+
+The server mounts the `pow-captcha-axum` routes at `/captcha` (memory store) and
+consumes tokens directly in-process. The frontend uses
+[`pow-captcha-react`](https://www.npmjs.com/package/pow-captcha-react), which
+solves the challenge in Web Workers and sends the token in the
+`X-Captcha-Token` header. Tokens are single-use and scoped to the site origin
+(Referer/Origin), so a reverse proxy must preserve those headers.
+
+Haste clients can still upload plain text, but they cannot solve the challenge;
+when the captcha is enabled they must send a valid `X-Captcha-Token`.
+
+## HTTP API
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/healthz` | `{"ok":true}`. |
+| `GET` | `/api/config` | Version, captcha settings, limits and expiry options. |
+| `GET` | `/api/about` | About-page Markdown (`readme` field). |
+| `POST` | `/api/documents` | Create a snippet. JSON or plain text. |
+| `GET` | `/api/documents/{key}` | Snippet JSON. |
+| `GET` | `/api/documents/{key}/raw` | Plain text contents. |
+| `GET` | `/api/delete/{secret}` | Validate a delete link. |
+| `DELETE` | `/api/delete/{secret}` | Delete the snippet. |
+| `POST` | `/documents` | Haste-compatible alias of the create endpoint. |
+| `GET` | `/documents/{key}` | Haste-compatible alias of the JSON endpoint. |
+| `GET` | `/raw/{key}` | Haste-compatible alias of the raw endpoint. |
+
+Create with JSON:
+
+```bash
+curl -s -X POST http://localhost:3000/api/documents \
+  -H 'content-type: application/json' \
+  -d '{"contents":"hello","author":"alice","expiresIn":3600}'
+# {"ok":true,"key":"d6nf3g0y","secret":"d6nf3g0y.<sig>","expiresAt":1797770568295}
+```
+
+Create with plain text (Haste clients):
+
+```bash
+printf 'hello' | curl -s -X POST http://localhost:3000/documents \
+  -H 'content-type: text/plain' --data-binary @-
+```
+
+`GET /api/documents/{key}` returns
+`{"ok":true,"contents":"…","encrypted":false,"author":null,"createdAt":…,"expiresAt":null}`.
+For encrypted pastes, `contents` is the base64 ciphertext and `crypto` carries
+the KDF parameters.
+
+## Notes on the implementation
+
+- **Backend**: Axum 0.8 on Tokio, `reqwest` 0.13 (rustls + `aws-lc-rs` +
+  platform certificate verification), `aws-lc-rs` for HMAC-SHA256 (delete
+  tokens, SigV4) and RS256 (Firebase), `pow-captcha-axum` for the captcha.
+  SigV4, the GCS JSON API and the Vercel Blob API are implemented directly
+  instead of pulling in `aws-sdk-s3`, `google-cloud-*` or `firebase-admin`; the
+  whole dependency tree is ~165 crates, versus ~199 for `aws-sdk-s3` alone.
+- **Frontend**: Vite 8 + React 19.3 + Tailwind CSS v4, installed and built with
+  Bun, `wouter` for routing, Radix primitives, Sonner toasts, Monaco bundled
+  locally with its workers (no CDN), and `pow-captcha-react` for the solver
+  worker. The composer is a floating overlay at the bottom center of the editor
+  and reserves no page space.
+- **Caching**: `/assets/*` is served with
+  `Cache-Control: public, max-age=31536000, immutable`; `index.html` and other
+  root files use `no-cache`. `ServeDir` keeps ETag/Last-Modified support.
+- **Release build**: `opt-level = 3`, thin LTO, `codegen-units = 1` and stripped
+  symbols, with optimization also enabled for build scripts and proc macros
+  (`[profile.release.build-override]`). The scratch image is ~8 MB.
+- **Logs**: stdout plus a daily file in `LOG_DIR` named `YYYY-MM-DD.log`.
+- **Shutdown**: SIGINT and SIGTERM trigger a graceful shutdown.
+- **Captcha store**: in-memory, so tokens are lost on restart. This is fine for
+  a single-instance deployment; the crate also offers SQLite/Postgres backends
+  if you need persistence.
+
+## Development and testing
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets
+cargo test --all-targets          # unit + API + storage mock integration tests
+
+cd frontend
+bun install --frozen-lockfile
+bun run typecheck
+bun run lint
+bun run build                     # Vite production build
+```
+
+The backend tests cover the API roundtrip, validation limits, expiry cleanup,
+encrypted pastes, delete tokens, captcha challenge/redeem/consume with
+single-use tokens, static caching and SPA fallback. The storage tests run the
+same create/exists/read/delete roundtrip against local mock S3 (and R2), GCS and
+Vercel Blob servers, so no cloud credentials are needed.
 
 ## License
 

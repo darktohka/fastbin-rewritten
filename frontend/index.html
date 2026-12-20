@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" suppressHydrationWarning>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="free, fast, and easy pastebin service" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <title>fastbin</title>
+    <script>
+      (() => {
+        try {
+          const theme = localStorage.getItem("theme");
+          const dark =
+            theme === "dark" ||
+            ((theme === null || theme === "system") &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.classList.toggle("dark", dark);
+          document.documentElement.style.colorScheme = dark ? "dark" : "light";
+        } catch {
+          // localStorage may be unavailable (private mode, disabled cookies).
+        }
+      })();
+    </script>
+  </head>
+  <body class="font-sans antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

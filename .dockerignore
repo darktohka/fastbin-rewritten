@@ -1,0 +1,9 @@
+target
+frontend/node_modules
+frontend/.vite
+dist
+.git
+logs
+storage
+.env*
+node_modules
